@@ -6,6 +6,9 @@ let game = null;
 let entries = [];
 let teams = [{name:'', color:'#315ed5'}, {name:'', color:'#b86d00'}];
 let setupDuration = 4;
+let setupMode = 'classic';
+let scoringRound = null;
+let adjustments = {};
 let importFeedback = '';
 let notice = '';
 let player = null;
@@ -18,8 +21,10 @@ let volume = 80;
 let busy = false;
 let retrying = false;
 let discardReason = '';
+let pendingMedia = [];
 
 const current = () => game?.rounds.find(round => round.id === game.current) || null;
+const modeName = mode => mode === 'sample_detective' ? 'Sample Detective' : 'Classic';
 const options = value => [2, 4, 6].map(n => `<option value="${n}" ${n === value ? 'selected' : ''}>${n} seconds</option>`).join('');
 const message = text => text ? `<div class="notice" role="status">${escape(text)}</div>` : '';
 
@@ -39,34 +44,42 @@ function saveDraft() {
   if (names.length) teams = Array.from(names, (input, i) => ({name:input.value, color:colors[i].value}));
   const duration = app.querySelector('#setup-duration');
   if (duration) setupDuration = Number(duration.value);
+  const mode = app.querySelector('#setup-mode');
+  if (mode) setupMode = mode.value;
 }
 function setup() {
   app.innerHTML = `<div class="title-row"><div><div class="badge">Before the room arrives</div><h1>Set up your game</h1><p>Import a prepared list and name your teams.</p></div></div>
   <div class="setup-grid"><section class="panel"><h2>1. Prepared list</h2><p class="muted">Import a CSV or Excel list created by the preparation helper. Every entry is validated before it is accepted.</p>
   <label class="field"><span>Prepared CSV or Excel file</span><input id="file" type="file" accept=".csv,.xlsx"></label><div id="import-feedback" aria-live="polite">${importFeedback}</div></section>
-  <section class="panel"><h2>2. Game settings</h2><p><strong>Mode:</strong> Classic</p><label class="field" for="setup-duration">Extract duration<select id="setup-duration">${options(setupDuration)}</select></label><p class="muted small">Unknown video lengths are checked when a song is selected.</p></section>
+  <section class="panel"><h2>2. Game settings</h2><label class="field" for="setup-mode">Game mode<select id="setup-mode"><option value="classic" ${setupMode === 'classic' ? 'selected' : ''}>Classic</option><option value="sample_detective" ${setupMode === 'sample_detective' ? 'selected' : ''}>Sample Detective</option></select></label>${setupMode === 'classic' ? `<label class="field" for="setup-duration">Extract duration<select id="setup-duration">${options(setupDuration)}</select></label><p class="muted small">Unknown video lengths are checked when a song is selected.</p>` : '<p class="muted small">The game master handles playback and progression on WhoSampled.</p>'}${entries.length && !entries.some(entry => entry.mode === setupMode) ? `<p class="notice warning">No eligible ${modeName(setupMode)} entries. Choose another mode or import another prepared list.</p>` : ''}</section>
   <section class="panel teams-setup"><h2>3. Teams</h2><p class="muted">Add at least two named teams. All scores start at zero.</p>
   ${teams.map((team, i) => `<div class="team-input"><label>Team ${i + 1} name<input class="team-name" value="${escape(team.name)}" maxlength="100" required></label><label>Color<input class="team-color" type="color" value="${escape(team.color)}"></label><button type="button" data-action="remove-team" data-index="${i}" ${teams.length <= 2 ? 'disabled' : ''} aria-label="Remove team ${i + 1}">Remove</button></div>`).join('')}
-  <div class="actions"><button type="button" data-action="add-team">Add team</button><button class="primary" type="button" data-action="create">Create Classic game</button></div>${message(notice)}</section></div>`;
+  <div class="actions"><button type="button" data-action="add-team">Add team</button><button class="primary" type="button" data-action="create">Create ${modeName(setupMode)} game</button></div>${message(notice)}</section></div>`;
 }
 function mountDashboard() {
-  app.innerHTML = `<div class="title-row"><div><div class="badge">Live · Classic</div><h1>Game master dashboard</h1><p>Control the current round, with teams alongside.</p></div></div><div class="dashboard"><div class="main stack"><section class="panel round-panel"><div id="round-heading"></div><div id="player-wrap"><div id="player"></div></div><div id="round-controls"></div></section></div><aside class="side stack"><section class="panel" id="teams-panel"></section><section class="panel" id="flow-panel"></section></aside><section class="panel history-panel" id="history-panel"></section></div>`;
+  app.innerHTML = `<div class="title-row"><div><div class="badge">Live · ${modeName(game.mode)}</div><h1>Game master dashboard</h1><p>Control the current round, with teams alongside.</p><a href="/public.html" target="_blank" rel="noopener noreferrer">Open public display</a></div></div><div class="dashboard"><div class="main stack"><section class="panel round-panel"><div id="round-heading"></div><div id="player-wrap"><div id="player"></div></div><div id="round-controls"></div></section><section class="panel" id="scoring-panel"></section></div><aside class="side stack"><section class="panel" id="teams-panel"></section><section class="panel" id="flow-panel"></section></aside><section class="panel history-panel" id="history-panel"></section></div>`;
 }
 function dashboard() {
   if (!app.querySelector('#round-heading')) mountDashboard();
   const round = current();
   const candidate = game.candidate;
+  const classic = (game.mode || 'classic') === 'classic';
   const canSelect = !candidate && (!round || round.revealed || round.discarded);
   const active = round && !round.discarded;
-  const mediaError = round?.error;
-  app.querySelector('#round-heading').innerHTML = `<div class="badge">Round control</div><div class="statline"><span class="chip">Classic</span>${round ? `<span class="chip">Round ${game.rounds.findIndex(r => r.id === round.id) + 1}</span><span class="chip">${round.discarded ? 'Discarded' : round.revealed ? 'Revealed' : 'Answer hidden from audience'}</span>` : ''}</div><h2>${candidate ? 'Checking video' : !round ? 'Ready for the first round' : round.discarded ? 'Round discarded' : round.revealed ? 'Answer revealed' : 'Current round'}</h2>${candidate ? '<p>Checking the selected video length. Playback will not start automatically.</p>' : round ? `<div class="answer"><div class="badge">Game master only · answer</div><strong>${escape(round.entry.artist)} — ${escape(round.entry.title)}</strong><div class="muted small">${escape(round.entry.source_url)}</div></div>${round.start != null ? `<p>Fixed extract: <strong>${escape(round.start)}s–${escape(round.start + round.duration)}s</strong> · ${escape(round.duration)} seconds. Replays use the same position.</p>` : ''}` : '<p class="muted">Nothing plays automatically. Select a round when you are ready.</p>'}`;
-  app.querySelector('#player-wrap').hidden = !candidate && !active;
+  const mediaError = classic && round?.error;
+  const selectedMode = modeName(game.mode);
+  app.querySelector('#round-heading').innerHTML = `<div class="badge">Round control</div><div class="statline"><span class="chip">${selectedMode}</span>${round ? `<span class="chip">Round ${game.rounds.findIndex(r => r.id === round.id) + 1}</span><span class="chip">${round.discarded ? 'Discarded' : round.revealed ? 'Revealed' : 'Answer hidden from audience'}</span>` : ''}</div><h2>${candidate ? 'Checking video' : !round ? 'Ready for the first round' : round.discarded ? 'Round discarded' : round.revealed ? 'Answer revealed' : 'Current round'}</h2>${candidate ? '<p>Checking the selected video length. Playback will not start automatically.</p>' : round ? `<div class="answer"><div class="badge">Game master only · answer</div><strong>${escape(round.entry.artist)} — ${escape(round.entry.title)}</strong><div class="muted small">${escape(round.entry.source_url)}</div>${round.entry.mode === 'sample_detective' ? `<a href="${escape(round.entry.source_url)}" target="_blank" rel="noopener noreferrer">Open WhoSampled</a>` : ''}</div>${round.start != null ? `<p>Fixed extract: <strong>${escape(round.start)}s–${escape(round.start + round.duration)}s</strong> · ${escape(round.duration)} seconds. Replays use the same position.</p>` : ''}` : '<p class="muted">Nothing plays automatically. Select a round when you are ready.</p>'}`;
+  app.querySelector('#player-wrap').hidden = !classic || (!candidate && !active);
   app.querySelector('#round-controls').innerHTML = `${message(notice || game.message)}${mediaError && !round.discarded ? `<div class="notice error" role="alert"><strong>Playback unavailable or interrupted.</strong> ${escape(mediaError)} Retry loading the video manually, or discard this song with a reason.</div>` : ''}${round?.discarded ? `<div class="notice warning">Discarded: ${escape(round.reason)}. This entry remains consumed.</div>` : ''}
-  ${active ? `<div class="actions"><button type="button" class="primary" data-action="play" ${!ready || round.start == null || playing || busy ? 'disabled' : ''}>${started ? 'Resume' : 'Play extract'}</button><button type="button" data-action="pause" ${!playing || busy ? 'disabled' : ''}>Pause</button><button type="button" data-action="replay" ${!ready || round.start == null || busy ? 'disabled' : ''}>Replay from start</button><button type="button" data-action="retry" ${busy ? 'disabled' : ''}>Retry video</button></div><label class="field volume" for="volume">Volume <span>${volume}%</span><input id="volume" type="range" min="0" max="100" value="${volume}"></label><p class="small muted">Playback: ${playing ? 'playing' : ready ? 'paused' : 'video not ready'}</p><form id="discard-form"><label class="field" for="discard-reason">Reason for discarding<input id="discard-reason" name="reason" value="${escape(discardReason)}" required></label><button type="submit" class="danger" ${busy ? 'disabled' : ''}>Discard song</button></form>${!round.revealed ? `<p><button type="button" class="primary" data-action="reveal" ${busy ? 'disabled' : ''}>Reveal answer</button></p>` : ''}` : ''}
+  ${active ? `${classic ? `<div class="actions"><button type="button" class="primary" data-action="play" ${!ready || round.start == null || playing || busy ? 'disabled' : ''}>${started ? 'Resume' : 'Play extract'}</button><button type="button" data-action="pause" ${!playing || busy ? 'disabled' : ''}>Pause</button><button type="button" data-action="replay" ${!ready || round.start == null || busy ? 'disabled' : ''}>Replay from start</button><button type="button" data-action="retry" ${busy ? 'disabled' : ''}>Retry video</button></div><label class="field volume" for="volume">Volume <span>${volume}%</span><input id="volume" type="range" min="0" max="100" value="${volume}"></label><p class="small muted">Playback: ${playing ? 'playing' : ready ? 'paused' : 'video not ready'}</p>` : '<p>Handle playback and sample progression manually on WhoSampled.</p>'}<form id="discard-form"><label class="field" for="discard-reason">Reason for discarding<input id="discard-reason" name="reason" value="${escape(discardReason)}" required></label><button type="submit" class="danger" ${busy ? 'disabled' : ''}>Discard song</button></form>${!round.revealed ? `<p><button type="button" class="primary" data-action="reveal" ${busy ? 'disabled' : ''}>Reveal answer</button></p>` : ''}` : ''}
   ${canSelect ? `<p><button type="button" class="primary" data-action="select" ${busy ? 'disabled' : ''}>${round ? 'Select next round' : 'Select first round'}</button></p>` : ''}`;
-  app.querySelector('#teams-panel').innerHTML = `<h2>Teams</h2><div class="teams">${game.teams.map(team => `<div class="team"><div><span class="dot" style="background:${escape(team.color)}"></span><strong>${escape(team.name)}</strong></div><strong>${escape(team.score)}</strong></div>`).join('')}</div>`;
-  app.querySelector('#flow-panel').innerHTML = `<h2>Game flow</h2><div class="statline"><span class="chip">Classic</span><span class="chip">${game.used.length} of ${game.entries.filter(e => e.mode === 'classic').length} consumed</span></div><p class="muted">Selection and playback are always manual. Changing the duration affects future rounds only.</p><label class="field" for="game-duration">Future extract duration<select id="game-duration" ${busy ? 'disabled' : ''}>${options(game.duration)}</select></label>`;
-  app.querySelector('#history-panel').innerHTML = `<h2>Round history</h2><p class="muted small">Game-master only · songs, references and discarded rounds.</p>${game.rounds.length ? `<div class="table-wrap"><table><thead><tr><th>Round</th><th>Song &amp; reference</th><th>Outcome</th></tr></thead><tbody>${game.rounds.map((r, i) => `<tr><td>${i + 1}<br>Classic</td><td><strong>${escape(r.entry.artist)} — ${escape(r.entry.title)}</strong><br><span class="small">${escape(r.entry.source_url)}${r.start != null ? `<br>Extract: ${escape(r.start)}–${escape(r.start + r.duration)}s` : ''}</span></td><td>${r.discarded ? `Discarded: ${escape(r.reason)}` : r.revealed ? 'Revealed' : r.error ? `Playback error: ${escape(r.error)}` : 'In progress'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No rounds yet.</p>'}`;
+  const ranking = [...game.teams].sort((a, b) => b.score - a.score);
+  app.querySelector('#teams-panel').innerHTML = `<h2>Leaderboard</h2><div class="teams">${ranking.map(team => `<div class="team"><div><span class="dot" style="background:${escape(team.color)}"></span><strong>${escape(team.name)}</strong></div><strong>${escape(team.score)}</strong></div>`).join('')}</div>`;
+  app.querySelector('#flow-panel').innerHTML = `<h2>Game flow</h2><div class="statline"><span class="chip">${selectedMode}</span><span class="chip">${game.used.length} of ${game.entries.filter(e => e.mode === (game.mode || 'classic')).length} consumed</span></div>${classic ? `<p class="muted">Selection and playback are always manual. Changing the duration affects future rounds only.</p><label class="field" for="game-duration">Future extract duration<select id="game-duration" ${busy ? 'disabled' : ''}>${options(game.duration)}</select></label>` : '<p class="muted">Select rounds manually; playback stays on the external site.</p>'}`;
+  if (!game.rounds.some(r => r.id === scoringRound)) scoringRound = round?.id ?? game.rounds.at(-1)?.id ?? null;
+  const scoredRound = game.rounds.find(r => r.id === scoringRound);
+  app.querySelector('#scoring-panel').innerHTML = `<h2>Scoring</h2>${scoredRound ? `<label class="field" for="scoring-round">Scoring round<select id="scoring-round" ${busy ? 'disabled' : ''}>${game.rounds.map((r, i) => `<option value="${r.id}" ${r.id === scoringRound ? 'selected' : ''}>Round ${i + 1} · ${escape(r.entry.artist)} — ${escape(r.entry.title)}${r.discarded ? ' (discarded)' : ''}</option>`).join('')}</select></label><div class="teams">${game.teams.map((team, i) => `<div class="team"><div><strong>${escape(team.name)}</strong> · ${escape(scoredRound.points?.[i] ?? 0)} points this round</div><div class="actions"><button type="button" data-action="score-plus" data-index="${i}" aria-label="Add 1 point to ${escape(team.name)}" ${busy ? 'disabled' : ''}>+1</button><button type="button" data-action="score-minus" data-index="${i}" aria-label="Subtract 1 point from ${escape(team.name)}" ${busy ? 'disabled' : ''}>−1</button><label>Custom adjustment for ${escape(team.name)} <input type="number" step="1" class="score-adjustment" data-index="${i}" value="${escape(adjustments[i] ?? '')}"></label><button type="button" data-action="score-custom" data-index="${i}" aria-label="Apply adjustment for ${escape(team.name)}" ${busy ? 'disabled' : ''}>Apply</button></div></div>`).join('')}</div>` : '<p class="muted">Select a round to score.</p>'}`;
+  app.querySelector('#history-panel').innerHTML = `<h2>Round history</h2><p class="muted small">Game-master only · songs, references and discarded rounds.</p>${game.rounds.length ? `<div class="table-wrap"><table><thead><tr><th>Round</th><th>Song &amp; references</th><th>Outcome</th><th>Points</th></tr></thead><tbody>${game.rounds.map((r, i) => `<tr><td>${i + 1}<br>${modeName(r.entry.mode)}</td><td><strong>${escape(r.entry.artist)} — ${escape(r.entry.title)}</strong><br><a href="${escape(r.entry.source_url)}" target="_blank" rel="noopener noreferrer">${escape(r.entry.source_url)}</a>${r.entry.youtube_url && r.entry.youtube_url !== r.entry.source_url ? `<br>${escape(r.entry.youtube_url)}` : ''}${r.start != null ? `<br>Extract: ${escape(r.start)}–${escape(r.start + r.duration)}s` : ''}</td><td>${r.discarded ? `Discarded: ${escape(r.reason)}` : r.revealed ? 'Revealed' : r.error ? `Playback error: ${escape(r.error)}` : 'In progress'}</td><td>${game.teams.map((team, index) => `${escape(team.name)}: ${escape(r.points?.[index] ?? 0)}`).join('<br>')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No rounds yet.</p>'}`;
 }
 function render() {
   const active = document.activeElement;
@@ -85,7 +98,7 @@ function destroyPlayer() {
 function syncPlayer() {
   if (!game) return;
   const round = current();
-  const entry = game.candidate || (round && !round.discarded ? round.entry : null);
+  const entry = game.candidate || (round && !round.discarded && round.entry.mode === 'classic' ? round.entry : null);
   // A candidate becomes a round for the same video; retain its player and fixed extract.
   if (entry && player && playerKey?.entryId === entry.entry_id && (playerKey.candidate || playerKey.roundId === round?.id)) {
     playerKey = {entryId:entry.entry_id, candidate:!!game.candidate, roundId:round?.id};
@@ -103,36 +116,53 @@ function syncPlayer() {
       player.volume(volume);
       if (game.candidate?.entry_id === entry.entry_id || (current()?.entry.entry_id === entry.entry_id && current().start == null)) {
         retrying = false;
-        action('resolve', {seconds});
+        action('resolve', {seconds}, null, token);
       } else if (retrying && current()?.entry.entry_id === entry.entry_id) {
         retrying = false;
-        action('media-ready');
+        action('media-ready', {}, null, token);
       } else render();
     },
     error(text) {
       if (token !== generation) return;
       ready = false; playing = false; started = false; retrying = false;
-      action('media-error', {message:text || 'The video could not be played. Retry or discard it.'});
+      action('media-error', {message:text || 'The video could not be played. Retry or discard it.'}, null, token);
     },
     ended() { if (token !== generation) return; playing = false; started = false; render(); }
   });
   player.load(entry.youtube_url);
 }
-async function action(type, fields = {}) {
-  if (busy) return;
-  busy = true; notice = ''; render();
+async function action(type, fields = {}, externalWindow = null, mediaGeneration = null) {
+  if (busy) {
+    if (mediaGeneration !== null) pendingMedia.push({type, fields, mediaGeneration});
+    return;
+  }
+  busy = true;
+  if (mediaGeneration === null) notice = '';
+  render();
   try {
+    const previousRound = game.current;
     const data = await post('/api/action', {type, ...fields});
     game = data.game;
+    if (externalWindow) {
+      const selected = current();
+      if (selected && selected.id !== previousRound && selected.entry.mode === 'sample_detective') externalWindow.location.replace(selected.entry.source_url);
+      else externalWindow.close();
+    }
+    if ((type === 'select' || type === 'resolve' || type === 'media-error') && game.current !== previousRound) scoringRound = game.current;
     if (type === 'select' || type === 'discard' || type === 'reveal') {
       if (player && playing) player.pause();
       playing = false;
       if (type === 'select' || type === 'discard') discardReason = '';
     }
-    busy = false;
     render(); syncPlayer(); render();
-  } catch (error) { notice = error.message; }
-  finally { busy = false; render(); }
+  } catch (error) { if (externalWindow) externalWindow.close(); notice = error.message; }
+  finally {
+    busy = false; render();
+    while (pendingMedia.length) {
+      const next = pendingMedia.shift();
+      if (next.mediaGeneration === generation) { action(next.type, next.fields, null, next.mediaGeneration); break; }
+    }
+  }
 }
 app.addEventListener('change', async event => {
   if (event.target.id === 'file') {
@@ -144,11 +174,14 @@ app.addEventListener('change', async event => {
       importFeedback = result.errors.length ? `<div class="notice error" role="alert"><strong>Import rejected in full.</strong><ul>${result.errors.map(error => `<li>${escape(error)}</li>`).join('')}</ul>Fix the list and import it again.</div>` : `<div class="notice"><strong>Prepared list accepted:</strong> ${entries.filter(e => e.mode === 'classic').length} Classic and ${entries.filter(e => e.mode === 'sample_detective').length} Sample Detective entries.</div>`;
     } catch (error) { importFeedback = `<div class="notice error" role="alert">${escape(error.message)}</div>`; }
     render();
-  } else if (event.target.id === 'game-duration') action('duration', {value:Number(event.target.value)});
+  } else if (event.target.id === 'setup-mode') { saveDraft(); notice = ''; render(); }
+  else if (event.target.id === 'scoring-round') { scoringRound = Number(event.target.value); render(); }
+  else if (event.target.id === 'game-duration') action('duration', {value:Number(event.target.value)});
 });
 app.addEventListener('input', event => {
   if (event.target.id === 'volume') { volume = Number(event.target.value); player?.volume(volume); event.target.previousElementSibling.textContent = `${volume}%`; }
   else if (event.target.id === 'discard-reason') discardReason = event.target.value;
+  else if (event.target.classList.contains('score-adjustment')) adjustments[event.target.dataset.index] = event.target.value;
 });
 app.addEventListener('submit', event => {
   if (event.target.id !== 'discard-form') return;
@@ -164,11 +197,21 @@ app.addEventListener('click', async event => {
     saveDraft(); if (type === 'add-team') teams.push({name:'', color:'#9a3d79'}); else teams.splice(Number(button.dataset.index), 1); render();
   } else if (type === 'create') {
     saveDraft();
-    if (!entries.some(entry => entry.mode === 'classic')) { notice = 'No eligible Classic songs. Import another prepared list containing Classic entries.'; render(); return; }
+    if (!entries.some(entry => entry.mode === setupMode)) { notice = `No eligible ${modeName(setupMode)} entries. Choose another mode or import another prepared list.`; render(); return; }
     if (teams.some(team => !team.name.trim())) { notice = 'Give every team a name.'; render(); return; }
-    try { const data = await post('/api/game', {entries, teams, duration:setupDuration}); game = data.game; notice = ''; render(); syncPlayer(); render(); }
+    try { const data = await post('/api/game', {entries, teams, duration:setupDuration, mode:setupMode}); game = data.game; notice = ''; render(); syncPlayer(); render(); }
     catch (error) { notice = error.message; render(); }
-  } else if (type === 'select' || type === 'reveal') action(type);
+  } else if (type === 'select') {
+    const externalWindow = game.mode === 'sample_detective' ? window.open('about:blank', '_blank') : null;
+    if (externalWindow) externalWindow.opener = null;
+    action(type, {}, externalWindow);
+  } else if (type === 'reveal') action(type);
+  else if (type === 'score-plus' || type === 'score-minus' || type === 'score-custom') {
+    const index = Number(button.dataset.index);
+    const value = type === 'score-plus' ? 1 : type === 'score-minus' ? -1 : Number(adjustments[index]);
+    if (type === 'score-custom' && (adjustments[index] == null || adjustments[index].trim() === '' || !Number.isSafeInteger(value))) { notice = 'Enter a signed whole-number adjustment.'; render(); return; }
+    action('score', {round_id:scoringRound, team_index:index, delta:value});
+  }
   else if (type === 'retry') { ready = false; playing = false; started = false; retrying = true; notice = 'Reloading the video. Press play when it is ready.'; player?.load(current().entry.youtube_url); render(); }
   else if (type === 'play') { const round = current(); if (started) player.resume(); else { player.play(round.start, round.duration); started = true; } playing = true; render(); }
   else if (type === 'pause') { player.pause(); playing = false; render(); }

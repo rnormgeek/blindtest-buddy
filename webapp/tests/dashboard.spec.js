@@ -18,6 +18,7 @@ async function freePort() {
 async function fakeYouTube(page, durations, failures = {}) {
   await page.addInitScript(({ durations, failures }) => {
     window.mediaLog = [];
+    window.holdMediaCue = false;
     window.YT = {
       Player: class {
         constructor(element, options) {
@@ -37,7 +38,9 @@ async function fakeYouTube(page, durations, failures = {}) {
             setTimeout(() => this.events.onError({ data: 150, target: this }), 0);
           } else {
             this.duration = durations[id];
-            setTimeout(() => this.events.onStateChange({ data: 5, target: this }), 0);
+            const cue = () => this.events.onStateChange({ data: 5, target: this });
+            if (window.holdMediaCue) window.releaseMediaCue = cue;
+            else setTimeout(cue, 0);
           }
         }
         getIframe() { return this.element; }
@@ -155,4 +158,70 @@ test('blocked video can be retried or discarded without reselecting its entry', 
   await page.getByRole('button', { name: 'Select next round' }).click();
   await expect(page.getByText('No eligible unused Classic songs remain.', { exact: false })).toBeVisible();
   await expect(page.getByText('Discarded: Audio unavailable', { exact: false }).first()).toBeVisible();
+});
+
+for (const failed of [false, true]) {
+  test(`new Classic round is selected for scoring after ${failed ? 'a playback error' : 'duration verification'}`, async ({ page }) => {
+    const ids = ['abcdefghijk', 'lmnopqrstuv'];
+    await fakeYouTube(page, { [ids[0]]: 64, [ids[1]]: 64 }, failed ? { [ids[0]]: 1, [ids[1]]: 1 } : {});
+    await setup(page, [[ids[0], 'First song'], [ids[1], 'Second song']]);
+    await page.getByRole('button', { name: 'Select first round' }).click();
+    await expect(page.getByRole('button', { name: 'Reveal answer' })).toBeVisible();
+    await page.getByRole('button', { name: 'Reveal answer' }).click();
+    await page.getByRole('button', { name: 'Select next round' }).click();
+    await expect(page.getByLabel('Scoring round').locator('option:checked')).toContainText('Round 2');
+    await page.getByRole('button', { name: 'Add 1 point to Blue' }).click();
+    const history = page.getByRole('heading', { name: 'Round history' }).locator('..');
+    await expect(history.getByRole('row').nth(1)).toContainText('Blue: 0');
+    await expect(history.getByRole('row').nth(2)).toContainText('Blue: 1');
+  });
+}
+
+for (const rejected of [false, true]) {
+  test(`a video duration arriving during ${rejected ? 'a rejected' : 'a successful'} score correction is processed`, async ({ page }) => {
+    const ids = ['abcdefghijk', 'lmnopqrstuv'];
+    await fakeYouTube(page, { [ids[0]]: 64, [ids[1]]: 64 });
+    await setup(page, [[ids[0], 'First song'], [ids[1], 'Second song']]);
+    await page.getByRole('button', { name: 'Select first round' }).click();
+    await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
+    if (rejected) {
+      await page.getByLabel('Custom adjustment for Blue').fill('9007199254740991');
+      await page.getByRole('button', { name: 'Apply adjustment for Blue' }).click();
+      await expect(page.getByRole('row').nth(1)).toContainText('Blue: 9007199254740991');
+    }
+    await page.getByRole('button', { name: 'Reveal answer' }).click();
+    await page.evaluate(() => { window.holdMediaCue = true; });
+    await page.getByRole('button', { name: 'Select next round' }).click();
+    await expect(page.getByRole('heading', { name: 'Checking video' })).toBeVisible();
+    await page.waitForFunction(() => typeof window.releaseMediaCue === 'function');
+    let releaseScore, scoreStarted;
+    const scoreArrived = new Promise(resolve => { scoreStarted = resolve; });
+    const scoreGate = new Promise(resolve => { releaseScore = resolve; });
+    await page.route('**/api/action', async route => {
+      if (route.request().postDataJSON().type === 'score') { scoreStarted(); await scoreGate; }
+      await route.continue();
+    });
+    await page.getByRole('button', { name: 'Add 1 point to Blue' }).click();
+    await scoreArrived;
+    await page.evaluate(() => window.releaseMediaCue());
+    releaseScore();
+    await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
+    await expect(page.getByLabel('Scoring round').locator('option:checked')).toContainText('Round 2');
+    await expect(page.getByRole('row').nth(1)).toContainText(`Blue: ${rejected ? '9007199254740991' : '1'}`);
+    if (rejected) await expect(page.getByText('The resulting score is outside the safe integer range.')).toBeVisible();
+  });
+}
+
+test('scoring a failed Classic round survives a retry that finds the video too short', async ({ page }) => {
+  const id = 'wxyzABCDEFG';
+  await fakeYouTube(page, { [id]: 62 }, { [id]: 1 });
+  await setup(page, [[id, 'Unavailable']]);
+  await page.getByRole('button', { name: 'Select first round' }).click();
+  await expect(page.getByText('Playback unavailable or interrupted.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Add 1 point to Blue' }).click();
+  await page.getByRole('button', { name: 'Subtract 1 point from Blue' }).click();
+  await page.getByRole('button', { name: 'Retry video' }).click();
+  await expect(page.getByText('Discarded: Video too short for the extract duration.', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('1 of 1 consumed')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Unavailable' })).toContainText('Blue: 0');
 });
