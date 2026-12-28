@@ -9,8 +9,7 @@ function element(tag, text, className) {
 
 function render(game) {
   if (!game?.round) {
-    const text = game?.status === 'paused' ? 'Game paused' : game?.status === 'abandoned' ? 'Game abandoned' : 'Waiting for the first round…';
-    app.replaceChildren(element('p', text, 'waiting'));
+    app.replaceChildren(element('p', 'Waiting for the first round…', 'waiting'));
     return;
   }
 
@@ -47,16 +46,21 @@ function render(game) {
   app.replaceChildren(heading, answer, leaderboard);
 }
 
+let lastState = null;
 async function poll() {
   try {
     const response = await fetch('/api/public', {cache: 'no-store'});
     if (!response.ok) throw new Error('Public display unavailable');
-    const data = await response.json();
-    render(data.game);
+    const state = await response.text();
+    if (state !== lastState) {
+      render(JSON.parse(state).game);
+      lastState = state;
+    }
   } catch {
+    lastState = null;
     app.replaceChildren(element('p', 'Unable to connect. Retrying…', 'waiting'));
   } finally {
-    setTimeout(poll, 1000);
+    setTimeout(poll, 250);
   }
 }
 

@@ -98,6 +98,81 @@ async function setup(page, songs, duration = '4') {
   await expect(page.getByRole('heading', { name: 'Game master dashboard' })).toBeVisible();
 }
 
+test('Classic public display synchronizes scores and reveals without disclosing hidden songs', async ({ page, context }) => {
+  const ids = ['abcdefghijk', 'lmnopqrstuv'];
+  const titles = ['First Secret Song', 'Second Secret Song'];
+  await fakeYouTube(page, { [ids[0]]: 64, [ids[1]]: 64 });
+  await setup(page, ids.map((id, index) => [id, titles[index]]));
+  const audience = await context.newPage();
+  await audience.addInitScript(() => {
+    window.publicMessages = [];
+    const nativeFetch = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await nativeFetch(...args);
+      if (args[0] === '/api/public' && response.ok) window.publicMessages.push(await response.clone().json());
+      return response;
+    };
+  });
+  await audience.goto(`${origin}/public.html`);
+  await expect(audience.locator('main')).toHaveText('Waiting for the first round…');
+  await expect.poll(() => audience.evaluate(() => window.publicMessages.length)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Pause game' }).click();
+  await expect.poll(() => audience.evaluate(() => window.publicMessages.some(message => message.game?.status === 'paused'))).toBe(true);
+  await expect(audience.locator('main')).toHaveText('Waiting for the first round…');
+  await page.getByRole('button', { name: 'Reopen game' }).click();
+  await page.getByRole('button', { name: 'Select first round' }).click();
+  await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
+  const firstAnswer = await page.locator('#round-heading .answer strong').textContent();
+  const firstTitle = titles.find(title => firstAnswer.includes(title));
+  const nextTitle = titles.find(title => title !== firstTitle);
+  await expect(audience.getByRole('heading', { name: 'Leaderboard' })).toBeVisible();
+  await expect(audience.locator('li').filter({ hasText: 'Blue' })).toContainText(/Blue\s*0\b/);
+  for (const secret of ['Artist', ...titles, ...ids, 'youtube.com']) {
+    await expect(audience.locator('body')).not.toContainText(secret);
+    expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(secret);
+  }
+  await expect(audience.locator('button, input, select, a, img, iframe')).toHaveCount(0);
+  await expect(audience.getByText(/history|upcoming/i)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Add 1 point to Blue' }).click();
+  await expect(audience.locator('li').filter({ hasText: 'Blue' })).toContainText(/Blue\s*1\b/);
+  await page.getByRole('button', { name: 'Reveal answer' }).click();
+  await expect(audience.getByText(firstAnswer)).toBeVisible();
+  expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(nextTitle);
+  await page.getByLabel('Reason for discarding').fill('Wrong recording');
+  const messagesBeforeDiscard = await audience.evaluate(() => window.publicMessages.length);
+  await page.getByRole('button', { name: 'Discard song' }).click();
+  await expect.poll(() => audience.evaluate(() => window.publicMessages.length)).toBeGreaterThan(messagesBeforeDiscard);
+  expect((await (await audience.request.get(`${origin}/api/public`)).json()).game.round).toMatchObject({ revealed: true, title: firstTitle });
+  await expect(audience.getByText(firstAnswer)).toBeVisible();
+  await page.evaluate(() => { window.holdMediaCue = true; });
+  await page.getByRole('button', { name: 'Select next round' }).click();
+  await expect(page.getByRole('heading', { name: 'Checking video' })).toBeVisible();
+  await page.waitForFunction(() => typeof window.releaseMediaCue === 'function');
+  await expect(audience.getByText(firstAnswer)).toBeVisible();
+  expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(nextTitle);
+  await page.evaluate(() => window.releaseMediaCue());
+  await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
+  await expect(audience.getByText(firstAnswer)).toHaveCount(0);
+  await expect(audience.getByRole('heading', { name: 'Answer hidden' })).toBeVisible();
+  await expect(audience.locator('body')).not.toContainText(nextTitle);
+  expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(nextTitle);
+  const publicState = await (await audience.request.get(`${origin}/api/public`)).text();
+  for (const secret of [nextTitle, ...ids, 'youtube.com']) expect(publicState).not.toContain(secret);
+
+  await page.getByLabel('Scoring round').selectOption({ label: `Round 1 · ${firstAnswer} (discarded)` });
+  await page.getByRole('button', { name: 'Subtract 1 point from Blue' }).click();
+  await expect(audience.locator('li').filter({ hasText: 'Blue' })).toContainText(/Blue\s*0\b/);
+  await page.getByRole('button', { name: 'Add 1 point to Gold' }).click();
+  await expect(audience.locator('li').first()).toContainText(/Gold\s*1\b/);
+  await audience.reload();
+  await expect(audience.locator('li').first()).toContainText(/Gold\s*1\b/);
+  await expect(audience.locator('body')).not.toContainText(nextTitle);
+  await page.getByRole('button', { name: 'Reveal answer' }).click();
+  await expect(audience.getByText(`Artist — ${nextTitle}`)).toBeVisible();
+  await expect(audience.locator('img, iframe, button, input, select, a')).toHaveCount(0);
+});
+
 test('exact duration boundary, fixed replay, manual reveal and next, and reload paused', async ({ page }) => {
   const id = 'abcdefghijk';
   await fakeYouTube(page, { [id]: 64 });
