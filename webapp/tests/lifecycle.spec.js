@@ -242,7 +242,7 @@ test('pausing Classic preserves a fixed extract and history across restart witho
   expect(await page.evaluate(() => window.mediaLog.filter(entry => entry[0] === 'extract'))).toEqual([originalExtract]);
   await expect(history(page)).toHaveText(priorHistory);
   await page.getByRole('button', { name: 'Reveal answer' }).click();
-  await page.getByRole('button', { name: 'Select next round' }).click();
+  await expect(page.getByRole('button', { name: 'Select next round' })).toBeDisabled();
   await expect(page.getByText('No eligible unused Classic songs remain.', { exact: false })).toBeVisible();
 });
 
@@ -342,7 +342,7 @@ test('abandoning Sample Detective retains duplicate rounds and the GM source wit
   await expect(audience.locator('body')).not.toContainText('whosampled.com');
   await expect(audience.locator('li').filter({ hasText: 'Blue' })).toContainText(/Blue\s*0\b/);
   await expect(audience.locator('li').filter({ hasText: 'Gold' })).toContainText(/Gold\s*2\b/);
-  await page.getByRole('button', { name: 'Select next round' }).click();
+  await expect(page.getByRole('button', { name: 'Select next round' })).toBeDisabled();
   await expect(page.getByText(/no eligible unused sample detective songs remain/i)).toBeVisible();
   await expect(history(page)).toHaveCount(2);
 });

@@ -270,7 +270,7 @@ test('duplicate sample entries, discarded history, scoring corrections and publi
       await expect(row).toContainText(`${team}: ${pointsForTeam}`);
     }
   }
-  await page.getByRole('button', { name: 'Select next round' }).click();
+  await expect(page.getByRole('button', { name: 'Select next round' })).toBeDisabled();
   await expect(page.getByText(/no eligible unused sample detective songs remain/i)).toBeVisible();
   await page.reload();
   await audience.reload();
