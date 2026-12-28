@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "scripts": {
+    "test:dashboard": "playwright test tests/dashboard.spec.js --workers=1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.0"
+  }
+}
