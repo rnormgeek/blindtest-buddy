@@ -116,9 +116,8 @@ test('exact duration boundary, fixed replay, manual reveal and next, and reload 
   expect(await page.evaluate(() => window.mediaLog.filter(e => e[0] === 'play'))).toHaveLength(0);
   await page.getByRole('button', { name: 'Reveal answer' }).click();
   await expect(page.getByRole('heading', { name: 'Answer revealed' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Select next round' })).toBeVisible();
-  await page.getByRole('button', { name: 'Select next round' }).click();
-  await expect(page.getByText('No eligible unused Classic songs remain.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select next round' })).toBeDisabled();
+  await expect(page.getByText(/no eligible unused classic/i).first()).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Answer revealed' })).toBeVisible();
 });
 
@@ -129,6 +128,7 @@ test('too-short entry remains unused and becomes eligible after duration change'
   await page.getByRole('button', { name: 'Select first round' }).click();
   await expect(page.getByText('This video is too short', { exact: false })).toBeVisible();
   await expect(page.getByText('0 of 1 consumed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select first round' })).toBeDisabled();
   await page.getByRole('combobox', { name: 'Future extract duration' }).selectOption('2');
   await page.getByRole('button', { name: 'Select first round' }).click();
   await expect(page.getByText('Fixed extract:', { exact: false })).toContainText('30s–32s');
@@ -155,8 +155,8 @@ test('blocked video can be retried or discarded without reselecting its entry', 
   await page.getByLabel('Reason for discarding').fill('Audio unavailable');
   await page.getByRole('button', { name: 'Discard song' }).click();
   await expect(page.getByText('Discarded: Audio unavailable', { exact: false }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Select next round' }).click();
-  await expect(page.getByText('No eligible unused Classic songs remain.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select next round' })).toBeDisabled();
+  await expect(page.getByText(/no eligible unused classic/i).first()).toBeVisible();
   await expect(page.getByText('Discarded: Audio unavailable', { exact: false }).first()).toBeVisible();
 });
 

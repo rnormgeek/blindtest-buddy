@@ -41,6 +41,9 @@ class GameStore:
             for round_ in self.game["rounds"]:
                 round_["entry"].setdefault("mode", "classic")
                 round_.setdefault("points", [0] * len(self.game["teams"]))
+            if "available_modes" not in self.game or "upcoming_mode" not in self.game:
+                self._refresh_selection()
+                self.save()
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,8 +65,8 @@ class GameStore:
         teams = data.get("teams")
         duration = data.get("duration")
         mode = data.get("mode", "classic")
-        if mode not in ("classic", "sample_detective"):
-            raise ValueError("Choose Classic or Sample Detective mode.")
+        if mode not in ("classic", "sample_detective", "mixed"):
+            raise ValueError("Choose Classic, Sample Detective, or mixed mode.")
         if not isinstance(entries, list) or not all(isinstance(row, dict) for row in entries):
             raise ValueError("Import a valid prepared list first.")
         table = io.StringIO(newline="")
@@ -73,9 +76,11 @@ class GameStore:
         entries, errors = parse_prepared("prepared.csv", table.getvalue().encode("utf-8"))
         if errors:
             raise ValueError("The prepared list is invalid: " + "; ".join(errors))
-        if not any(entry["mode"] == mode for entry in entries):
-            label = "Classic" if mode == "classic" else "Sample Detective"
-            raise ValueError(f"No {label} entries are available. Import another list or choose a different mode.")
+        required = ("classic", "sample_detective") if mode == "mixed" else (mode,)
+        labels = {"classic": "Classic", "sample_detective": "Sample Detective"}
+        missing = [labels[name] for name in required if not any(entry["mode"] == name for entry in entries)]
+        if missing:
+            raise ValueError(f"No eligible {' or '.join(missing)} entries are available. Import another list or choose a different mode.")
         if (not isinstance(teams, list) or len(teams) < 2 or
                 any(not isinstance(team, dict) or not isinstance(team.get("name"), str)
                     or not team["name"].strip() or not isinstance(team.get("color"), str)
@@ -88,7 +93,49 @@ class GameStore:
         self.game = {"entries": entries, "teams": [{"name": team["name"].strip(), "color": team["color"], "score": 0} for team in teams],
                      "mode": mode, "duration": duration, "used": [], "lengths": {}, "rounds": [],
                      "current": None, "candidate": None, "message": "", "status": "live", "interruption": 0}
+        self._refresh_selection()
         self.save()
+
+    def _eligible(self, entry, used):
+        game = self.game
+        entry_id = entry["entry_id"]
+        return (entry_id not in used and
+                (entry["mode"] != "classic" or entry_id not in game["lengths"]
+                 or game["lengths"][entry_id] >= 60 + game["duration"]))
+
+    def _choices(self, mode):
+        used = set(self.game["used"])
+        return [entry for entry in self.game["entries"]
+                if entry["mode"] == mode and self._eligible(entry, used)]
+
+    def _refresh_selection(self, advance=False):
+        game = self.game
+        modes = ("classic", "sample_detective") if game["mode"] == "mixed" else (game["mode"],)
+        used = set(game["used"])
+        found = set()
+        for entry in game["entries"]:
+            mode = entry["mode"]
+            if mode in modes and mode not in found and self._eligible(entry, used):
+                found.add(mode)
+                if len(found) == len(modes):
+                    break
+        available = [mode for mode in modes if mode in found]
+        game["available_modes"] = available
+        if game["candidate"] is not None or not available:
+            game["upcoming_mode"] = None
+        elif not advance and game.get("upcoming_mode") in available:
+            pass
+        elif len(available) == 1:
+            game["upcoming_mode"] = available[0]
+        else:
+            counts = {mode: 0 for mode in available}
+            for round_ in game["rounds"]:
+                counts[round_["entry"]["mode"]] += 1
+            if counts[available[0]] == counts[available[1]]:
+                game["upcoming_mode"] = secrets.choice(available)
+            else:
+                less, more = sorted(available, key=counts.get)
+                game["upcoming_mode"] = secrets.choice((less, less, more))
 
     def action(self, data):
         game = self.game
@@ -115,34 +162,35 @@ class GameStore:
             raise ValueError("This playback event belongs to an interrupted game.")
         current = next((r for r in game["rounds"] if r["id"] == game["current"]), None)
         if action == "select":
+            mode = game["upcoming_mode"]
+            if data.get("expected_mode") != mode or data.get("expected_current") != game["current"]:
+                raise ValueError("The game changed in another dashboard. Review the current round and upcoming mode before selecting.")
             if game["candidate"] is not None:
                 raise ValueError("The selected video is still being checked.")
             if current and not (current["revealed"] or current["discarded"]):
                 raise ValueError("Reveal or discard the current round before selecting another.")
-            mode = game["mode"]
-            choices = [e for e in game["entries"] if e["mode"] == mode and e["entry_id"] not in game["used"]
-                       and (mode != "classic" or e["entry_id"] not in game["lengths"]
-                            or game["lengths"][e["entry_id"]] >= 60 + game["duration"])]
-            if choices:
-                entry = secrets.choice(choices)
-                if mode == "classic":
-                    game["candidate"] = entry
-                    game["message"] = "Checking the selected video; playback will not start automatically."
-                else:
-                    self._new_round(entry, None, "")
-                    game["message"] = "Sample Detective round selected. Open the source page to play manually."
-            elif mode == "classic":
-                game["message"] = "No eligible unused Classic songs remain. Change the extract duration or prepare another game."
+            if mode is None:
+                if game["mode"] == "sample_detective":
+                    raise ValueError("No eligible unused Sample Detective songs remain. Prepare another game.")
+                raise ValueError("No eligible unused songs remain. Change the Classic duration or prepare another game.")
+            entry = secrets.choice(self._choices(mode))
+            if mode == "classic":
+                game["candidate"] = entry
+                game["message"] = "Checking the selected video; playback will not start automatically."
+                self._refresh_selection()
             else:
-                game["message"] = "No eligible unused Sample Detective songs remain. Prepare another game."
+                self._new_round(entry, None, "")
+                game["message"] = "Sample Detective round selected. Open the source page to play manually."
+                self._refresh_selection(advance=True)
         elif action == "duration":
-            if game["mode"] != "classic":
-                raise ValueError("Extract duration is only available in Classic mode.")
+            if game["mode"] not in ("classic", "mixed"):
+                raise ValueError("Extract duration is only available when Classic is included.")
             value = data.get("value")
             if type(value) is not int or value not in (2, 4, 6):
                 raise ValueError("Choose a duration of 2, 4, or 6 seconds.")
             game["duration"] = value
             game["message"] = "The new duration applies to future rounds only."
+            self._refresh_selection()
         elif action == "resolve":
             candidate = game["candidate"]
             retry = candidate is None and current is not None and current["start"] is None and not current["discarded"]
@@ -176,6 +224,7 @@ class GameStore:
                 else:
                     self._new_round(candidate, start, "")
                 game["message"] = "Video ready. Play only when you choose."
+            self._refresh_selection()
         elif action == "media-error":
             message = data.get("message")
             if not isinstance(message, str) or not message.strip():
@@ -189,6 +238,7 @@ class GameStore:
             else:
                 raise ValueError("No selected video is available to retry or discard.")
             game["message"] = "Video unavailable or interrupted. Retry manually, or discard it with a reason."
+            self._refresh_selection()
         elif action == "media-ready":
             if current is None or current["entry"]["mode"] != "classic" or current["discarded"] or current["start"] is None:
                 raise ValueError("No fixed Classic extract is available to retry.")
