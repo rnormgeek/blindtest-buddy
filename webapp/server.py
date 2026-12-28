@@ -29,6 +29,8 @@ class GameStore:
         self.lock = threading.RLock()
         self.game = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
         if self.game is not None:
+            self.game.setdefault("status", "live")
+            self.game.setdefault("interruption", 0)
             self.game.setdefault("mode", "classic")
             for entry in self.game["entries"]:
                 entry.setdefault("mode", "classic")
@@ -54,6 +56,8 @@ class GameStore:
                 os.unlink(name)
 
     def create(self, data):
+        if self.game is not None:
+            raise ValueError("A game already exists and cannot be replaced.")
         entries = data.get("entries")
         teams = data.get("teams")
         duration = data.get("duration")
@@ -83,7 +87,7 @@ class GameStore:
             raise ValueError("Choose a Classic extract duration of 2, 4, or 6 seconds.")
         self.game = {"entries": entries, "teams": [{"name": team["name"].strip(), "color": team["color"], "score": 0} for team in teams],
                      "mode": mode, "duration": duration, "used": [], "lengths": {}, "rounds": [],
-                     "current": None, "candidate": None, "message": "", "status": "live"}
+                     "current": None, "candidate": None, "message": "", "status": "live", "interruption": 0}
         self.save()
 
     def action(self, data):
@@ -91,6 +95,24 @@ class GameStore:
         if game is None:
             raise ValueError("Create a game first.")
         action = data.get("type")
+        status = game.get("status", "live")
+        if action in ("pause-game", "abandon-game"):
+            if status != "live":
+                raise ValueError("Only a live game can be paused or abandoned.")
+            game["status"] = "paused" if action == "pause-game" else "abandoned"
+            game["interruption"] += 1
+            self.save()
+            return
+        if action == "resume-game":
+            if status not in ("paused", "abandoned"):
+                raise ValueError("Only a paused or abandoned game can be reopened.")
+            game["status"] = "live"
+            self.save()
+            return
+        if status != "live":
+            raise ValueError("Reopen the game before making changes.")
+        if action in ("resolve", "media-error", "media-ready") and data.get("interruption") != game["interruption"]:
+            raise ValueError("This playback event belongs to an interrupted game.")
         current = next((r for r in game["rounds"] if r["id"] == game["current"]), None)
         if action == "select":
             if game["candidate"] is not None:
@@ -254,6 +276,10 @@ def make_handler(store):
                             {"name": team["name"], "color": team["color"], "score": team["score"]}
                             for team in game["teams"]
                         ]}
+                        if game.get("status", "live") != "live":
+                            public["status"] = game["status"]
+                        if game.get("interruption", 0):
+                            public["interruption"] = game["interruption"]
                     self.json_response({"game": public})
             elif urlsplit(self.path).path.startswith("/api/"):
                 self.json_response({"error": "Not found."}, 404)

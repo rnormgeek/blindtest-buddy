@@ -15,6 +15,8 @@ For Sample Detective, selecting a round opens the song's WhoSampled page in a se
 
 Reveal and selecting the next round are separate actions. A discarded song remains consumed and its reason appears in history. Score each team with +1, −1, or a signed whole-number adjustment; select a past round to correct its score. The leaderboard and round history update after every adjustment. Open the optional public display from the dashboard to show the leaderboard and revealed answer without exposing hidden songs or references.
 
-The server binds only to this computer. It saves the current game in `~/.blindtest-buddy/game.json` after each change. To use a different file or port, run `python webapp/server.py --data /path/to/game.json --port 8001`. Reloading restores the game without starting playback. Creating a new game replaces the saved current game. Do not expose this local server to untrusted networks.
+Pause a game or confirm abandonment from the dashboard; both preserve the game for reopening. While interrupted, the dashboard and public display retain their state, and no game changes can be made until reopening. Classic playback stops and the next manual play starts the fixed extract from the beginning. For Sample Detective, reopen the WhoSampled page yourself using the GM-only link; external playback is not restored or controlled by the app.
 
-Mixed-mode games, multiple saved games, and full lifecycle controls are not implemented. YouTube may block embedded playback or be unavailable; use the dashboard's manual retry or discard controls.
+The server binds only to this computer. It saves the current game in `~/.blindtest-buddy/game.json` after each change. Reloading restores the game without starting playback. To start a separate game while retaining the current one, run `python webapp/server.py --data /path/to/another-game.json --port 8001`. An existing game cannot be replaced through the dashboard or API. Do not expose this local server to untrusted networks.
+
+Mixed-mode games and completed-game controls are not implemented. YouTube may block embedded playback or be unavailable; use the dashboard's manual retry or discard controls.

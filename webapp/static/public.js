@@ -9,7 +9,8 @@ function element(tag, text, className) {
 
 function render(game) {
   if (!game?.round) {
-    app.replaceChildren(element('p', 'Waiting for the first round…', 'waiting'));
+    const text = game?.status === 'paused' ? 'Game paused' : game?.status === 'abandoned' ? 'Game abandoned' : 'Waiting for the first round…';
+    app.replaceChildren(element('p', text, 'waiting'));
     return;
   }
 
@@ -19,6 +20,9 @@ function render(game) {
     element('p', 'Blindtest Buddy', 'brand'),
     element('h1', round.mode === 'sample_detective' ? 'Sample Detective' : 'Classic'),
   );
+  if (game.status === 'paused' || game.status === 'abandoned') {
+    heading.append(element('p', game.status === 'paused' ? 'Game paused' : 'Game abandoned'));
+  }
   const answer = element('section', null, 'answer');
   if (round.revealed && round.artist != null && round.title != null) {
     answer.append(element('h2', 'Answer revealed'), element('p', `${round.artist} — ${round.title}`));
