@@ -12,9 +12,14 @@ h1 { font-size: clamp(2.5rem, 6vw, 5rem); line-height: 1; margin: .4rem 0 2rem; 
 h2 { margin: 0 0 1rem; font-size: clamp(1.25rem, 2.5vw, 1.8rem); }
 section { background: #1a2333; border: 1px solid #34425a; border-radius: 1.25rem; padding: clamp(1.25rem, 3vw, 2.5rem); margin-bottom: 1.25rem; }
 .answer p { font-size: clamp(1.5rem, 3vw, 2.5rem); margin: 0; overflow-wrap: anywhere; }
+.album-art { display: block; width: min(100%, 20rem); aspect-ratio: 1; object-fit: cover; margin-top: 1.5rem; border-radius: .75rem; }
 .leaderboard ol { list-style: none; padding: 0; margin: 0; }
 .leaderboard li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 0; border-top: 1px solid #34425a; font-size: clamp(1.5rem, 3.5vw, 3rem); }
 .leaderboard li strong { font-variant-numeric: tabular-nums; }
 .team-name { display: flex; align-items: center; gap: .8rem; min-width: 0; overflow-wrap: anywhere; }
 .dot { width: 1rem; height: 1rem; flex: none; border-radius: 50%; background: #738097; }
 .waiting { text-align: center; font-size: clamp(1.75rem, 4vw, 3rem); margin: 30vh 0; }
+@media (min-width: 760px) {
+  main { max-width: 1600px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 1.25rem; align-items: start; }
+  main > header, .waiting { grid-column: 1 / -1; }
+}
