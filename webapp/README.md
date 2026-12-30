@@ -17,6 +17,8 @@ Reveal and selecting the next round are separate actions. Mixed games require en
 
 Pause a game or confirm abandonment from the dashboard; both preserve the game for reopening. While interrupted, the dashboard and public display retain their state, and no game changes can be made until reopening. Classic playback stops and the next manual play starts the fixed extract from the beginning. For Sample Detective, reopen the WhoSampled page yourself using the GM-only link; external playback is not restored or controlled by the app.
 
+The public display refreshes from the local server and reconnects automatically if the connection is interrupted. The public view excludes hidden answers and game controls, but is not a security boundary: anyone who can reach the server can open the game-master dashboard and its API.
+
 The server binds only to this computer. It saves the current game in `~/.blindtest-buddy/game.json` after each change. Reloading restores the game without starting playback. To start a separate game while retaining the current one, run `python webapp/server.py --data /path/to/another-game.json --port 8001`. An existing game cannot be replaced through the dashboard or API. Do not expose this local server to untrusted networks.
 
 Completed-game controls are not implemented. YouTube may block embedded playback or be unavailable; use the dashboard's manual retry or discard controls.

@@ -58,6 +58,27 @@ class GameStore:
             if os.path.exists(name):
                 os.unlink(name)
 
+    def public_state(self):
+        game = self.game
+        if game is None:
+            return None
+        current = next((r for r in game["rounds"] if r["id"] == game["current"]), None)
+        round_ = None
+        if current is not None:
+            revealed = current["revealed"]
+            round_ = {"mode": current["entry"]["mode"], "revealed": revealed}
+            if revealed:
+                round_.update(artist=current["entry"]["artist"], title=current["entry"]["title"])
+        public = {"round": round_, "teams": [
+            {"name": team["name"], "color": team["color"], "score": team["score"]}
+            for team in game["teams"]
+        ]}
+        if game.get("status", "live") != "live":
+            public["status"] = game["status"]
+        if game.get("interruption", 0):
+            public["interruption"] = game["interruption"]
+        return public
+
     def create(self, data):
         if self.game is not None:
             raise ValueError("A game already exists and cannot be replaced.")
@@ -312,25 +333,7 @@ def make_handler(store):
                     self.json_response({"game": store.game})
             elif urlsplit(self.path).path == "/api/public":
                 with store.lock:
-                    game = store.game
-                    public = None
-                    if game is not None:
-                        current = next((r for r in game["rounds"] if r["id"] == game["current"]), None)
-                        round_ = None
-                        if current is not None:
-                            revealed = current["revealed"] and not current["discarded"]
-                            round_ = {"mode": current["entry"]["mode"], "revealed": revealed}
-                            if revealed:
-                                round_.update(artist=current["entry"]["artist"], title=current["entry"]["title"])
-                        public = {"round": round_, "teams": [
-                            {"name": team["name"], "color": team["color"], "score": team["score"]}
-                            for team in game["teams"]
-                        ]}
-                        if game.get("status", "live") != "live":
-                            public["status"] = game["status"]
-                        if game.get("interruption", 0):
-                            public["interruption"] = game["interruption"]
-                    self.json_response({"game": public})
+                    self.json_response({"game": store.public_state()})
             elif urlsplit(self.path).path.startswith("/api/"):
                 self.json_response({"error": "Not found."}, 404)
             else:
