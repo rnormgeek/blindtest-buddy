@@ -522,3 +522,45 @@ test('pausing while a Classic candidate is checked retains it and ignores its in
   expect(await page.evaluate(() => window.mediaLog.filter(entry => entry[0] === 'cue'))).toEqual([['cue', candidate]]);
   expect(await page.evaluate(() => window.mediaLog.filter(entry => entry[0] === 'play'))).toEqual([]);
 });
+
+test('starting a new game after abandonment clears state and returns to setup', async ({ page, context }) => {
+  const id = 'abcdefghijk';
+  await fakeYouTube(page, { [id]: 64 });
+  await setup(page, 'classic', [`${id},Artist,Old Song,classic,https://www.youtube.com/watch?v=${id},https://www.youtube.com/watch?v=${id}`]);
+  const audience = await context.newPage();
+  await audience.goto(`${origin}/public.html`);
+
+  await page.getByRole('button', { name: 'Select first round' }).click();
+  await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start new game' })).toHaveCount(0);
+
+  // Paused games do not expose Start new game.
+  await page.getByRole('button', { name: 'Pause game' }).click();
+  await expect(page.getByRole('button', { name: 'Start new game' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reopen game' }).click();
+
+  await answerConfirm(page, true);
+  await expect(page.getByRole('button', { name: 'Start new game' })).toBeVisible();
+
+  // Dismissing confirmation keeps the abandoned game.
+  const dismissDialog = page.waitForEvent('dialog');
+  const dismissClick = page.getByRole('button', { name: 'Start new game' }).click();
+  await (await dismissDialog).dismiss();
+  await dismissClick;
+  await expect(page.getByRole('heading', { name: 'Game master dashboard' })).toBeVisible();
+  await expectPublicStatus(audience, 'abandoned');
+
+  // Accepting confirmation clears the game, resets public display, and persists across restart.
+  const acceptDialog = page.waitForEvent('dialog');
+  const acceptClick = page.getByRole('button', { name: 'Start new game' }).click();
+  await (await acceptDialog).accept();
+  await acceptClick;
+  await expect(page.getByRole('heading', { name: 'Set up your game' })).toBeVisible();
+  await expect(audience.locator('main')).toHaveText('Waiting for the first round…');
+
+  await restartServer();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Set up your game' })).toBeVisible();
+  await setup(page, 'classic', [`${id},Artist,Fresh Song,classic,https://www.youtube.com/watch?v=${id},https://www.youtube.com/watch?v=${id}`]);
+  await expect(page.getByText('0 of 1 consumed')).toBeVisible();
+});

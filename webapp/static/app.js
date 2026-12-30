@@ -62,7 +62,7 @@ function setup() {
   <div class="actions"><button type="button" data-action="add-team">Add team</button><button class="primary" type="button" data-action="create">Create ${modeName(setupMode)} game</button></div>${message(notice)}</section></div>`;
 }
 function mountDashboard() {
-  app.innerHTML = `<div class="title-row"><div><div class="badge" id="game-badge"></div><h1>Game master dashboard</h1><p>Control the current round, with teams alongside.</p><a href="/public.html" target="_blank" rel="noopener noreferrer">Open public display</a></div></div><div class="dashboard"><div class="main stack"><section class="panel round-panel"><div id="round-heading"></div><div id="player-wrap"><div id="player"></div></div><div id="round-controls"></div></section><section class="panel" id="scoring-panel"></section></div><aside class="side stack"><section class="panel" id="teams-panel"></section><section class="panel" id="flow-panel"></section></aside><section class="panel history-panel" id="history-panel"></section></div>`;
+  app.innerHTML = `<div class="title-row dashboard-title"><div class="dashboard-title-main"><div class="badge status-pill" id="game-badge"></div><h1>Game master dashboard</h1></div><div class="dashboard-title-actions"><div class="shortcut-hints" aria-hidden="true"><span><kbd>Space</kbd> Play/Pause</span><span><kbd>R</kbd> Replay</span><span><kbd>V</kbd> Reveal</span><span><kbd>N</kbd> Next</span><span><kbd>1–9</kbd> +1</span></div><a class="public-link" href="/public.html" target="_blank" rel="noopener noreferrer">Open public display ↗</a></div></div><div class="dashboard" id="dashboard-grid"><section class="panel round-panel"><div id="round-heading"></div><div id="round-controls"></div></section><section class="panel" id="scoring-panel"></section><section class="panel secondary-panel" id="secondary-panel"><div id="player-wrap"><div id="player"></div></div><div id="discard-controls"></div></section><aside class="side stack"><section class="panel" id="teams-panel"></section><section class="panel" id="flow-panel"></section></aside><section class="panel history-panel" id="history-panel"></section></div>`;
 }
 function dashboard() {
   if (!app.querySelector('#round-heading')) mountDashboard();
@@ -76,6 +76,8 @@ function dashboard() {
   const selectedMode = modeName(game.mode);
   const suspended = inactive();
   const available = game.available_modes;
+  const totalEligible = game.entries.filter(e => modesFor(game.mode).includes(e.mode)).length;
+  const progressPct = totalEligible ? Math.min(100, Math.round((game.used.length / totalEligible) * 100)) : 0;
   let depletion = '';
   if (!candidate && !available.length) {
     depletion = game.mode === 'classic' ? 'No eligible unused Classic songs remain. Change the extract duration or prepare another game.' : game.mode === 'sample_detective' ? 'No eligible unused Sample Detective songs remain. Prepare another game.' : 'No eligible unused songs remain. Change the Classic duration or prepare another game.';
@@ -84,22 +86,34 @@ function dashboard() {
     const missing = available[0] === 'classic' ? 'sample_detective' : 'classic';
     depletion = `No eligible unused ${modeName(missing)} songs remain. Continue with ${modeName(available[0])}${missing === 'classic' ? ', or change the Classic duration' : ''}.`;
   }
-  app.querySelector('#game-badge').textContent = `${sessionInvalid ? 'Connection lost' : suspended ? (game.status === 'paused' ? 'Paused' : 'Abandoned') : 'Live'} · ${selectedMode}`;
-  app.querySelector('#round-heading').innerHTML = `<div class="badge">Round control</div><div class="statline"><span class="chip">${candidate ? modeName(candidate.mode) : round ? modeName(round.entry.mode) : selectedMode}</span>${round && !candidate ? `<span class="chip">Round ${game.rounds.findIndex(r => r.id === round.id) + 1}</span><span class="chip">${round.discarded ? 'Discarded' : round.revealed ? 'Revealed' : 'Answer hidden from audience'}</span>` : ''}</div><h2>${candidate ? 'Checking video' : !round ? 'Ready for the first round' : round.discarded ? 'Round discarded' : round.revealed ? 'Answer revealed' : 'Current round'}</h2>${candidate ? '<p>Checking the selected video length. Playback will not start automatically.</p>' : round ? `<div class="answer"><div class="badge">Game master only · answer</div><strong>${escape(round.entry.artist)} — ${escape(round.entry.title)}</strong><div class="muted small">${escape(round.entry.source_url)}</div>${round.entry.mode === 'sample_detective' ? `<a href="${escape(round.entry.source_url)}" target="_blank" rel="noopener noreferrer">Open WhoSampled</a>` : ''}</div>${round.start != null ? `<p>Fixed extract: <strong>${escape(round.start)}s–${escape(round.start + round.duration)}s</strong> · ${escape(round.duration)} seconds. Replays use the same position.</p>` : ''}` : '<p class="muted">Nothing plays automatically. Select a round when you are ready.</p>'}`;
+  const grid = app.querySelector('#dashboard-grid');
+  grid.classList.toggle('is-suspended', suspended);
+  const badge = app.querySelector('#game-badge');
+  badge.textContent = `${sessionInvalid ? 'Connection lost' : suspended ? (game.status === 'paused' ? 'Paused' : 'Abandoned') : 'Live'} · ${selectedMode}`;
+  badge.className = `badge status-pill ${sessionInvalid ? 'is-offline' : suspended ? (game.status === 'paused' ? 'is-paused' : 'is-abandoned') : 'is-live'}`;
+  const stateChipClass = round ? (round.discarded ? 'state-discarded' : round.revealed ? 'state-revealed' : 'state-hidden') : '';
+  const answerClass = round ? (round.discarded ? 'is-discarded' : round.revealed ? 'is-revealed' : '') : '';
+  app.querySelector('#round-heading').innerHTML = `<div class="round-panel-top"><div class="badge">Round control</div><div class="statline"><span class="chip">${candidate ? modeName(candidate.mode) : round ? modeName(round.entry.mode) : selectedMode}</span>${round && !candidate ? `<span class="chip">Round ${game.rounds.findIndex(r => r.id === round.id) + 1}</span><span class="chip ${stateChipClass}">${round.discarded ? 'Discarded' : round.revealed ? 'Revealed' : 'Answer hidden from audience'}</span>` : ''}</div></div><h2>${candidate ? 'Checking video' : !round ? 'Ready for the first round' : round.discarded ? 'Round discarded' : round.revealed ? 'Answer revealed' : 'Current round'}</h2>${candidate ? '<p class="muted">Checking the selected video length. Playback will not start automatically.</p>' : round ? `<div class="answer ${answerClass}"><div class="badge">Game master only · answer</div><strong>${escape(round.entry.artist)} — ${escape(round.entry.title)}</strong><div class="muted small">${escape(round.entry.source_url)}</div>${round.start != null ? `<div class="extract-pill">Fixed extract: <b>${escape(round.start)}s–${escape(round.start + round.duration)}s</b> · ${escape(round.duration)}s</div>` : ''}${round.entry.mode === 'sample_detective' ? `<div><a class="whosampled-btn" href="${escape(round.entry.source_url)}" target="_blank" rel="noopener noreferrer">Open WhoSampled</a></div>` : ''}</div>` : '<p class="muted">Nothing plays automatically. Select a round when you are ready.</p>'}`;
   app.querySelector('#player-wrap').hidden = !candidate && !(classic && active);
   app.querySelector('#round-controls').innerHTML = `${message(notice || game.message)}${mediaError && !round.discarded ? `<div class="notice error" role="alert"><strong>Playback unavailable or interrupted.</strong> ${escape(mediaError)} Retry loading the video manually, or discard this song with a reason.</div>` : ''}${round?.discarded ? `<div class="notice warning">Discarded: ${escape(round.reason)}. This entry remains consumed.</div>` : ''}
-  ${active ? `${classic ? `<div class="actions"><button type="button" class="primary" data-action="play" ${!ready || round.start == null || playing || busy ? 'disabled' : ''}>${started ? 'Resume' : 'Play extract'}</button><button type="button" data-action="pause" ${!playing || busy ? 'disabled' : ''}>Pause</button><button type="button" data-action="replay" ${!ready || round.start == null || busy ? 'disabled' : ''}>Replay from start</button><button type="button" data-action="retry" ${busy ? 'disabled' : ''}>Retry video</button></div><label class="field volume" for="volume">Volume <span>${volume}%</span><input id="volume" type="range" min="0" max="100" value="${volume}"></label><p class="small muted">Playback: ${playing ? 'playing' : ready ? 'paused' : 'video not ready'}</p>` : '<p>Handle playback and sample progression manually on WhoSampled.</p>'}<form id="discard-form"><label class="field" for="discard-reason">Reason for discarding<input id="discard-reason" name="reason" value="${escape(discardReason)}" required></label><button type="submit" class="danger" ${busy ? 'disabled' : ''}>Discard song</button></form>${!round.revealed ? `<p><button type="button" class="primary" data-action="reveal" ${busy ? 'disabled' : ''}>Reveal answer</button></p>` : ''}` : ''}
-  ${canSelect ? `<p><button type="button" class="primary" data-action="select" ${busy || !game.upcoming_mode ? 'disabled' : ''}>${round ? 'Select next round' : 'Select first round'}</button></p>` : ''}`;
+  ${canSelect ? `<button type="button" class="primary cta-hero" data-action="select" ${busy || !game.upcoming_mode ? 'disabled' : ''}>${round ? 'Select next round' : 'Select first round'} <kbd aria-hidden="true">N</kbd></button>` : ''}
+  ${active ? `${classic ? `<div class="playback-deck"><button type="button" class="${round.revealed ? '' : 'primary'}" data-action="play" ${!ready || round.start == null || playing || busy ? 'disabled' : ''}>${started ? 'Resume' : 'Play extract'} <kbd aria-hidden="true">Space</kbd></button><button type="button" class="${playing ? 'btn-pause-live' : ''}" data-action="pause" ${!playing || busy ? 'disabled' : ''}>Pause <kbd aria-hidden="true">Space</kbd></button><button type="button" data-action="replay" ${!ready || round.start == null || busy ? 'disabled' : ''}>Replay from start <kbd aria-hidden="true">R</kbd></button></div>` : '<p class="muted small">Handle playback and sample progression manually on WhoSampled.</p>'}${!round.revealed ? `<button type="button" class="cta-hero btn-reveal" data-action="reveal" ${busy ? 'disabled' : ''}>Reveal answer <kbd aria-hidden="true">V</kbd></button>` : ''}${classic ? `<div class="playback-utility"><p class="playback-status ${playing ? 'is-playing' : ''}">Playback: ${playing ? 'playing' : ready ? 'paused' : 'video not ready'}</p><label class="volume-inline" for="volume">Volume <span>${volume}%</span><input id="volume" type="range" min="0" max="100" value="${volume}"></label><button type="button" class="btn-retry ${mediaError ? 'is-error' : ''}" data-action="retry" ${busy ? 'disabled' : ''}>Retry video</button></div>` : ''}` : ''}
+  `;
+  app.querySelector('#secondary-panel').hidden = !candidate && !active;
+  app.querySelector('#discard-controls').innerHTML = active ? `<form id="discard-form"><label class="field" for="discard-reason">Reason for discarding<input id="discard-reason" name="reason" value="${escape(discardReason)}" placeholder="e.g. Wrong version, audio blocked" required></label><button type="submit" class="danger" ${busy ? 'disabled' : ''}>Discard song</button></form>` : '';
   const ranking = [...game.teams].sort((a, b) => b.score - a.score);
-  app.querySelector('#teams-panel').innerHTML = `<h2>Leaderboard</h2><div class="teams">${ranking.map(team => `<div class="team"><div><span class="dot" style="background:${escape(team.color)}"></span><strong>${escape(team.name)}</strong></div><strong>${escape(team.score)}</strong></div>`).join('')}</div>`;
-  app.querySelector('#flow-panel').innerHTML = `<h2>Game flow</h2><div class="statline"><span class="chip">${selectedMode}</span><span class="chip">${game.used.length} of ${game.entries.filter(e => modesFor(game.mode).includes(e.mode)).length} consumed</span></div><p>Upcoming mode: <strong>${game.upcoming_mode ? modeName(game.upcoming_mode) : 'None available'}</strong></p>${depletion ? `<p class="notice warning">${escape(depletion)}</p>` : ''}${includesClassic ? `<p class="muted">Selection and playback are always manual. Changing the duration affects future rounds only.</p><label class="field" for="game-duration">Future extract duration<select id="game-duration" ${busy || suspended ? 'disabled' : ''}>${options(game.duration)}</select></label>` : '<p class="muted">Select rounds manually; playback stays on the external site.</p>'}<div class="actions">${suspended ? `<button type="button" class="primary" data-action="resume-game" ${busy ? 'disabled' : ''}>Reopen game</button>` : `<button type="button" data-action="pause-game" ${busy ? 'disabled' : ''}>Pause game</button><button type="button" class="danger" data-action="abandon-game" ${busy ? 'disabled' : ''}>Abandon game</button>`}</div>${suspended ? `<p class="notice">Game ${game.status}. Reopen it to continue; playback will not start automatically.</p>` : ''}`;
+  app.querySelector('#teams-panel').innerHTML = `<h2>Leaderboard</h2><div class="teams">${ranking.map((team, idx) => `<div class="team leaderboard-row"><div><span class="leaderboard-rank ${idx === 0 ? 'rank-1' : ''}">#${idx + 1}</span><span class="dot" style="background:${escape(team.color)}"></span><strong>${escape(team.name)}</strong></div><strong class="leaderboard-score">${escape(team.score)}</strong></div>`).join('')}</div>`;
+  app.querySelector('#flow-panel').innerHTML = `<h2>Game flow</h2><div class="statline"><span class="chip">${selectedMode}</span><span class="chip">${game.used.length} of ${totalEligible} consumed</span></div><div class="progress-track" aria-hidden="true"><div class="progress-fill" style="width:${progressPct}%"></div></div><p>Upcoming mode: <strong>${game.upcoming_mode ? modeName(game.upcoming_mode) : 'None available'}</strong></p>${depletion ? `<p class="notice warning">${escape(depletion)}</p>` : ''}${includesClassic ? `<p class="muted small">Selection and playback are always manual. Changing the duration affects future rounds only.</p><label class="field" for="game-duration">Future extract duration<select id="game-duration" ${busy || suspended ? 'disabled' : ''}>${options(game.duration)}</select></label>` : '<p class="muted small">Select rounds manually; playback stays on the external site.</p>'}<div class="actions">${suspended ? `<button type="button" class="primary btn-reopen" data-action="resume-game" ${busy ? 'disabled' : ''}>Reopen game</button>${game.status === 'abandoned' ? `<button type="button" class="danger" data-action="new-game" ${busy ? 'disabled' : ''}>Start new game</button>` : ''}` : `<button type="button" data-action="pause-game" ${busy ? 'disabled' : ''}>Pause game</button><button type="button" class="danger" data-action="abandon-game" ${busy ? 'disabled' : ''}>Abandon game</button>`}</div>${suspended ? `<p class="notice">Game ${game.status}. Reopen it to continue; playback will not start automatically.</p>` : ''}`;
   if (!game.rounds.some(r => r.id === scoringRound)) scoringRound = round?.id ?? game.rounds.at(-1)?.id ?? null;
   const scoredRound = game.rounds.find(r => r.id === scoringRound);
-  app.querySelector('#scoring-panel').innerHTML = `<h2>Scoring</h2>${scoredRound ? `<label class="field" for="scoring-round">Scoring round<select id="scoring-round" ${busy ? 'disabled' : ''}>${game.rounds.map((r, i) => `<option value="${r.id}" ${r.id === scoringRound ? 'selected' : ''}>Round ${i + 1} · ${escape(r.entry.artist)} — ${escape(r.entry.title)}${r.discarded ? ' (discarded)' : ''}</option>`).join('')}</select></label><div class="teams">${game.teams.map((team, i) => `<div class="team"><div><strong>${escape(team.name)}</strong> · ${escape(scoredRound.points?.[i] ?? 0)} points this round</div><div class="actions"><button type="button" data-action="score-plus" data-index="${i}" aria-label="Add 1 point to ${escape(team.name)}" ${busy ? 'disabled' : ''}>+1</button><button type="button" data-action="score-minus" data-index="${i}" aria-label="Subtract 1 point from ${escape(team.name)}" ${busy ? 'disabled' : ''}>−1</button><label>Custom adjustment for ${escape(team.name)} <input type="number" step="1" class="score-adjustment" data-index="${i}" value="${escape(adjustments[i] ?? '')}"></label><button type="button" data-action="score-custom" data-index="${i}" aria-label="Apply adjustment for ${escape(team.name)}" ${busy ? 'disabled' : ''}>Apply</button></div></div>`).join('')}</div>` : '<p class="muted">Select a round to score.</p>'}`;
+  const scoringPast = scoredRound && round && scoredRound.id !== round.id;
+  app.querySelector('#scoring-panel').innerHTML = `<div class="scoring-header"><h2>Scoring</h2>${scoringPast ? '<span class="chip state-hidden">Editing past round</span>' : ''}</div>${scoredRound ? `<label class="field ${scoringPast ? 'is-past-round' : ''}" for="scoring-round">Scoring round<select id="scoring-round" ${busy ? 'disabled' : ''}>${game.rounds.map((r, i) => `<option value="${r.id}" ${r.id === scoringRound ? 'selected' : ''}>Round ${i + 1} · ${escape(r.entry.artist)} — ${escape(r.entry.title)}${r.discarded ? ' (discarded)' : ''}</option>`).join('')}</select></label><div class="teams">${game.teams.map((team, i) => `<div class="team" style="border-left-color:${escape(team.color)}"><div class="team-main-row"><div class="team-identity"><div class="team-name-line"><span class="dot" style="background:${escape(team.color)}"></span><strong>${escape(team.name)}</strong>${i < 9 ? `<kbd aria-hidden="true">${i + 1}</kbd>` : ''}</div><div class="team-score-line"><strong class="team-total">${escape(team.score)}</strong><span class="team-round-pts">total · ${escape(scoredRound.points?.[i] ?? 0)} this round</span></div></div><div class="quick-score-btns"><button type="button" class="btn-plus" data-action="score-plus" data-index="${i}" aria-label="Add 1 point to ${escape(team.name)}" ${busy ? 'disabled' : ''}>+1</button><button type="button" class="btn-minus" data-action="score-minus" data-index="${i}" aria-label="Subtract 1 point from ${escape(team.name)}" ${busy ? 'disabled' : ''}>−1</button></div></div><div class="team-custom-row"><label><span class="visually-hidden">Custom adjustment for ${escape(team.name)}</span><input type="number" step="1" class="score-adjustment" data-index="${i}" value="${escape(adjustments[i] ?? '')}" placeholder="± points"></label><button type="button" class="btn-apply-custom" data-action="score-custom" data-index="${i}" aria-label="Apply adjustment for ${escape(team.name)}" ${busy ? 'disabled' : ''}>Apply</button></div></div>`).join('')}</div>` : '<p class="muted">Select a round to score.</p>'}`;
   app.querySelector('#history-panel').innerHTML = `<h2>Round history</h2><p class="muted small">Game-master only · songs, references and discarded rounds.</p>${game.rounds.length ? `<div class="table-wrap"><table><thead><tr><th>Round</th><th>Song &amp; references</th><th>Outcome</th><th>Points</th></tr></thead><tbody>${game.rounds.map((r, i) => `<tr><td>${i + 1}<br>${modeName(r.entry.mode)}</td><td><strong>${escape(r.entry.artist)} — ${escape(r.entry.title)}</strong><br><a href="${escape(r.entry.source_url)}" target="_blank" rel="noopener noreferrer">${escape(r.entry.source_url)}</a>${r.entry.youtube_url && r.entry.youtube_url !== r.entry.source_url ? `<br>${escape(r.entry.youtube_url)}` : ''}${r.start != null ? `<br>Extract: ${escape(r.start)}–${escape(r.start + r.duration)}s` : ''}</td><td>${r.discarded ? `Discarded: ${escape(r.reason)}` : r.revealed ? 'Revealed' : r.error ? `Playback error: ${escape(r.error)}` : 'In progress'}</td><td>${game.teams.map((team, index) => `${escape(team.name)}: ${escape(r.points?.[index] ?? 0)}`).join('<br>')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No rounds yet.</p>'}`;
-  if (suspended) app.querySelectorAll('#round-controls button, #round-controls input, #scoring-panel button, #scoring-panel input, #scoring-panel select').forEach(control => { control.disabled = true; });
+  if (suspended) app.querySelectorAll('#round-controls button, #round-controls input, #discard-controls button, #discard-controls input, #scoring-panel button, #scoring-panel input, #scoring-panel select').forEach(control => { control.disabled = true; });
   if (sessionInvalid) {
     app.querySelector('[data-action="resume-game"]').disabled = true;
+    const newGame = app.querySelector('[data-action="new-game"]');
+    if (newGame) newGame.disabled = true;
     app.querySelector('#flow-panel .notice').textContent = 'Connection lost. Reload the dashboard before continuing.';
   }
 }
@@ -171,6 +185,18 @@ async function action(type, fields = {}, externalWindow = null, mediaGeneration 
   try {
     const previousRound = game.current;
     const data = await post('/api/action', {type, ...fields, ...(mediaGeneration !== null ? {interruption:game.interruption || 0} : {})});
+    if (!data.game) {
+      if (player && playing) player.pause();
+      if (player) destroyPlayer();
+      pendingMedia = [];
+      game = null;
+      scoringRound = null;
+      adjustments = {};
+      discardReason = '';
+      busy = false;
+      render();
+      return;
+    }
     if ((data.game.interruption || 0) < (game.interruption || 0)) {
       game = (await request('/api/state')).game;
       if (externalWindow) externalWindow.close();
@@ -200,7 +226,7 @@ async function action(type, fields = {}, externalWindow = null, mediaGeneration 
   } catch (error) {
     if (externalWindow) externalWindow.close();
     notice = error.message;
-    if (type === 'select' || type === 'pause-game' || type === 'abandon-game' || type === 'resume-game') {
+    if (type === 'select' || type === 'pause-game' || type === 'abandon-game' || type === 'resume-game' || type === 'new-game') {
       try { game = (await request('/api/state')).game; sessionInvalid = false; }
       catch { sessionInvalid = true; notice += ' Reload the dashboard before continuing.'; }
     }
@@ -258,6 +284,13 @@ app.addEventListener('click', async event => {
     pendingMedia = [];
     action(type);
   } else if (type === 'resume-game') action(type);
+  else if (type === 'new-game') {
+    if (!window.confirm('Start a new game? This clears the abandoned game and returns to setup.')) return;
+    if (player && playing) player.pause();
+    if (player) destroyPlayer();
+    pendingMedia = [];
+    action(type);
+  }
   else if (type === 'select') {
     const externalWindow = game.upcoming_mode === 'sample_detective' ? window.open('about:blank', '_blank') : null;
     if (externalWindow) externalWindow.opener = null;
@@ -279,6 +312,26 @@ app.addEventListener('click', async event => {
   else if (type === 'play') { const round = current(); if (started) player.resume(); else { player.play(round.start, round.duration); started = true; } playing = true; render(); }
   else if (type === 'pause') { player.pause(); playing = false; render(); }
   else if (type === 'replay') { const round = current(); player.replay(round.start, round.duration); playing = true; started = true; render(); }
+});
+window.addEventListener('keydown', event => {
+  if (!game || inactive() || busy || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  if (event.target.closest('input, textarea, select, [contenteditable]')) return;
+  let selector = null;
+  if (event.code === 'Space') {
+    if (event.target.closest('button:not(:disabled), a')) return;
+    selector = playing ? '[data-action="pause"]:not(:disabled)' : '[data-action="play"]:not(:disabled)';
+  } else if (event.code === 'KeyR') selector = '[data-action="replay"]:not(:disabled)';
+  else if (event.code === 'KeyV') selector = '[data-action="reveal"]:not(:disabled)';
+  else if (event.code === 'KeyN') selector = '[data-action="select"]:not(:disabled)';
+  else if (/^Digit[1-9]$/.test(event.code)) {
+    const idx = Number(event.code.slice(5)) - 1;
+    selector = `[data-action="score-plus"][data-index="${idx}"]:not(:disabled)`;
+  }
+  if (!selector) return;
+  const target = app.querySelector(selector);
+  if (!target) return;
+  event.preventDefault();
+  target.click();
 });
 try { const data = await request('/api/state'); game = data.game; render(); syncPlayer(); render(); }
 catch (error) { app.innerHTML = `<div class="notice error" role="alert">${escape(error.message)} <button type="button" onclick="location.reload()">Retry</button></div>`; }
