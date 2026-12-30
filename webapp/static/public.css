@@ -19,3 +19,7 @@ section { background: #1a2333; border: 1px solid #34425a; border-radius: 1.25rem
 .team-name { display: flex; align-items: center; gap: .8rem; min-width: 0; overflow-wrap: anywhere; }
 .dot { width: 1rem; height: 1rem; flex: none; border-radius: 50%; background: #738097; }
 .waiting { text-align: center; font-size: clamp(1.75rem, 4vw, 3rem); margin: 30vh 0; }
+@media (min-width: 760px) {
+  main { max-width: 1600px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 1.25rem; align-items: start; }
+  main > header, .waiting { grid-column: 1 / -1; }
+}
