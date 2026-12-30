@@ -177,6 +177,12 @@ class GameStore:
             game["status"] = "live"
             self.save()
             return
+        if action == "new-game":
+            if status != "abandoned":
+                raise ValueError("Abandon the game before starting a new one.")
+            self.game = None
+            self.path.unlink(missing_ok=True)
+            return
         if status != "live":
             raise ValueError("Reopen the game before making changes.")
         if action in ("resolve", "media-error", "media-ready") and data.get("interruption") != game["interruption"]:
@@ -318,11 +324,14 @@ def make_handler(store):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(STATIC), **kwargs)
 
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
         def json_response(self, result, status=200):
             body = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
