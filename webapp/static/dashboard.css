@@ -1,0 +1,28 @@
+.dashboard-title{margin:1rem 0}
+.dashboard-title h1{font-size:1.55rem}
+.dashboard{grid-template-columns:minmax(0,1fr) minmax(360px,1fr);align-items:start}
+.dashboard .side{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
+.secondary-panel{grid-column:1/-1}
+#discard-form{max-width:320px}
+.round-panel{min-height:0}
+.round-panel .answer{padding:.7rem;margin:.6rem 0}
+.round-panel .statline{margin:.5rem 0}
+.round-panel p{margin-bottom:.65rem}
+#player-wrap{max-width:320px}
+#scoring-panel .field{margin:.5rem 0}
+#scoring-panel .team{display:grid;justify-content:stretch;gap:.4rem;padding:.55rem 0}
+#scoring-panel .actions label{display:block}
+.score-adjustment{width:6rem;padding:.55rem;border:1px solid #aebacd;border-radius:7px;color:#172338}
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:760px){
+  .dashboard{grid-template-columns:1fr}
+  .dashboard .side,.secondary-panel{grid-column:auto}
+  .dashboard .side{grid-template-columns:1fr}
+  .topbar{padding:.6rem 0}
+  .dashboard-title{margin:.5rem 0}
+  .dashboard-title h1{font-size:1.3rem}
+  .dashboard .panel{padding:1rem}
+  .round-panel .notice{margin:.5rem 0;padding:.6rem}
+  #round-heading > .badge,.answer > .small,#round-controls > p:not(:has(button)){display:none}
+  #scoring-panel .team{padding:.35rem 0}
+}
