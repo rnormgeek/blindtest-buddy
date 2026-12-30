@@ -104,6 +104,13 @@ test('Classic public display synchronizes scores and reveals without disclosing 
   await fakeYouTube(page, { [ids[0]]: 64, [ids[1]]: 64 });
   await setup(page, ids.map((id, index) => [id, titles[index]]));
   const audience = await context.newPage();
+  let artworkRequests = 0;
+  await audience.route('**/api/artwork', async route => {
+    artworkRequests++;
+    const game = (await (await audience.request.get(`${origin}/api/public`)).json()).game;
+    await route.fulfill({ json: { artist: game.round.artist, title: game.round.title, artwork_url: `${origin}/cover.svg` } });
+  });
+  await audience.route('**/cover.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="blue"/></svg>' }));
   await audience.addInitScript(() => {
     window.publicMessages = [];
     const nativeFetch = window.fetch;
@@ -132,12 +139,15 @@ test('Classic public display synchronizes scores and reveals without disclosing 
     expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(secret);
   }
   await expect(audience.locator('button, input, select, a, img, iframe')).toHaveCount(0);
+  expect(artworkRequests).toBe(0);
   await expect(audience.getByText(/history|upcoming/i)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add 1 point to Blue' }).click();
   await expect(audience.locator('li').filter({ hasText: 'Blue' })).toContainText(/Blue\s*1\b/);
   await page.getByRole('button', { name: 'Reveal answer' }).click();
   await expect(audience.getByText(firstAnswer)).toBeVisible();
+  await expect(audience.getByRole('img', { name: `Album art for ${firstAnswer}` })).toBeVisible();
+  expect(artworkRequests).toBe(1);
   expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(nextTitle);
   await page.getByLabel('Reason for discarding').fill('Wrong recording');
   const messagesBeforeDiscard = await audience.evaluate(() => window.publicMessages.length);
@@ -154,6 +164,7 @@ test('Classic public display synchronizes scores and reveals without disclosing 
   await page.evaluate(() => window.releaseMediaCue());
   await expect(page.getByText('Fixed extract:', { exact: false })).toBeVisible();
   await expect(audience.getByText(firstAnswer)).toHaveCount(0);
+  await expect(audience.locator('img')).toHaveCount(0);
   await expect(audience.getByRole('heading', { name: 'Answer hidden' })).toBeVisible();
   await expect(audience.locator('body')).not.toContainText(nextTitle);
   expect(JSON.stringify(await audience.evaluate(() => window.publicMessages))).not.toContain(nextTitle);
@@ -170,7 +181,8 @@ test('Classic public display synchronizes scores and reveals without disclosing 
   await expect(audience.locator('body')).not.toContainText(nextTitle);
   await page.getByRole('button', { name: 'Reveal answer' }).click();
   await expect(audience.getByText(`Artist — ${nextTitle}`)).toBeVisible();
-  await expect(audience.locator('img, iframe, button, input, select, a')).toHaveCount(0);
+  await expect(audience.getByRole('img', { name: `Album art for Artist — ${nextTitle}` })).toBeVisible();
+  await expect(audience.locator('iframe, button, input, select, a')).toHaveCount(0);
 });
 
 test('exact duration boundary, fixed replay, manual reveal and next, and reload paused', async ({ page }) => {

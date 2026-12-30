@@ -13,7 +13,8 @@ import tempfile
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, urlopen
 
 from importer import parse_prepared
 
@@ -21,6 +22,25 @@ STATIC = Path(__file__).resolve().parent / "static"
 FIELDS = ("entry_id", "artist", "title", "mode", "source_url", "youtube_url")
 MAX_REQUEST = 16 * 1024 * 1024
 MAX_SAFE_INTEGER = 2**53 - 1
+
+
+def find_artwork(artist, title):
+    """Find artwork for an exact artist and track match in the iTunes catalog."""
+    query = urlencode({"term": f"{artist} {title}", "entity": "song", "limit": 50})
+    request = Request(f"https://itunes.apple.com/search?{query}", headers={"User-Agent": "BlindtestBuddy/1.0"})
+    try:
+        with urlopen(request, timeout=4) as response:
+            results = json.load(response).get("results", [])
+        for result in results:
+            if (result.get("artistName", "").strip().casefold() == artist.strip().casefold()
+                    and result.get("trackName", "").strip().casefold() == title.strip().casefold()):
+                artwork = result.get("artworkUrl100", "")
+                url = urlsplit(artwork)
+                if url.scheme == "https" and url.hostname and url.hostname.endswith(".mzstatic.com"):
+                    return re.sub(r"/100x100(?=bb\.|\.)", "/600x600", artwork)
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
 
 
 class GameStore:
@@ -343,6 +363,15 @@ def make_handler(store):
             elif urlsplit(self.path).path == "/api/public":
                 with store.lock:
                     self.json_response({"game": store.public_state()})
+            elif urlsplit(self.path).path == "/api/artwork":
+                with store.lock:
+                    game = store.public_state()
+                    round_ = game["round"] if game else None
+                    if not round_ or not round_["revealed"]:
+                        self.json_response({"artwork_url": None})
+                        return
+                    artist, title = round_["artist"], round_["title"]
+                self.json_response({"artist": artist, "title": title, "artwork_url": find_artwork(artist, title)})
             elif urlsplit(self.path).path.startswith("/api/"):
                 self.json_response({"error": "Not found."}, 404)
             else:

@@ -1,4 +1,21 @@
 const app = document.querySelector('#app');
+const artworkRequests = new Map();
+
+function artworkFor(artist, title) {
+  const key = JSON.stringify([artist, title]);
+  if (!artworkRequests.has(key)) {
+    const request = fetch('/api/artwork', {cache: 'no-store'})
+      .then(response => response.ok ? response.json() : null)
+      .then(result => result?.artist === artist && result?.title === title ? result.artwork_url : null)
+      .catch(() => null)
+      .then(url => {
+        if (!url) artworkRequests.delete(key);
+        return url;
+      });
+    artworkRequests.set(key, request);
+  }
+  return artworkRequests.get(key);
+}
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -25,6 +42,14 @@ function render(game) {
   const answer = element('section', null, 'answer');
   if (round.revealed && round.artist != null && round.title != null) {
     answer.append(element('h2', 'Answer revealed'), element('p', `${round.artist} — ${round.title}`));
+    artworkFor(round.artist, round.title).then(url => {
+      if (!url || !answer.isConnected) return;
+      const image = element('img', null, 'album-art');
+      image.alt = `Album art for ${round.artist} — ${round.title}`;
+      image.addEventListener('error', () => image.remove(), {once: true});
+      image.src = url;
+      answer.append(image);
+    });
   } else {
     answer.append(element('h2', 'Answer hidden'), element('p', 'Listen and make your guess.'));
   }
